@@ -1,0 +1,80 @@
+# Example: 10bp Cycle A, 10bp Cycle B, 10bp Cycle C with 5bp spacers
+CYCLE_A_START, CYCLE_A_END = 0, 10
+SPACER1_LEN = 5
+CYCLE_B_START = CYCLE_A_END + SPACER1_LEN
+CYCLE_B_END = CYCLE_B_START + 10
+# ... etc for Cycle C
+
+#########################################################3
+
+from Bio import SeqIO
+from collections import Counter
+import gzip
+
+def process_del_fastq(fastq_file):
+    counts = Counter()
+    with gzip.open(fastq_file, "rt") as handle:
+        for record in SeqIO.parse(handle, "fastq"):
+            # 1. Quality Filtering (e.g., min Phred score > 20)
+            if min(record.letter_annotations["phred_quality"]) < 20:
+                continue
+            
+            # 2. Barcode Extraction (A-B-C)
+            seq = str(record.seq)
+            tag_a = seq[0:10]
+            tag_b = seq[15:25]
+            tag_c = seq[30:40]
+            
+            # 3. Combinatorial Mapping
+            combo = (tag_a, tag_b, tag_c)
+            counts[combo] += 1
+            
+    return counts
+
+###################################################
+import pandas as pd
+
+# Load your mapping files
+map_a = pd.read_csv("cycle_A_codes.csv").set_index('sequence')['id'].to_dict()
+
+# Transform counts into a matrix
+data = []
+for (a_seq, b_seq, c_seq), count in counts.items():
+    a_id = map_a.get(a_seq, "Unknown")
+    # ... map B and C
+    data.append([a_id, b_id, c_id, count])
+
+df_matrix = pd.DataFrame(data, columns=['Cycle_A', 'Cycle_B', 'Cycle_C', 'Count'])
+
+########################################
+
+import pandas as pd
+from collections import Counter
+
+# 1. Raw counts from the FASTQ (Step 1: Decoding)
+# Format: {(DNA_A, DNA_B, DNA_C): Count}
+raw_dna_counts = {
+    ('ATGC...', 'CCGA...', 'TTAA...'): 450,
+    # ... thousands of other rows
+}
+
+# 2. Translate DNA to IDs using your "Map/Codebook"
+decoded_data = []
+for (dna_a, dna_b, dna_c), count in raw_dna_counts.items():
+    # Look up IDs (e.g., 'ATGC...' -> 'A22')
+    id_a = mapping_a.get(dna_a)
+    id_b = mapping_b.get(dna_b)
+    id_c = mapping_c.get(dna_c)
+    
+    if id_a and id_b and id_c:
+        decoded_data.append([id_a, id_b, id_c, count])
+
+# 3. Create the final clean DataFrame
+df_matrix = pd.DataFrame(decoded_data, columns=['Cycle_A', 'Cycle_B', 'Cycle_C', 'Selected_Count'])
+
+# 4. Grouping (in case different DNA tags map to the same Building Block)
+count_matrix = df_matrix.groupby(['Cycle_A', 'Cycle_B', 'Cycle_C']).sum().reset_index()
+
+print(count_matrix.head())
+
+
